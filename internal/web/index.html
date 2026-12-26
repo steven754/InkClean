@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>墨清 InkClean · 卸载残留清理</title>
+<link rel="icon" href="icon.png">
+<style>
+*{box-sizing:border-box;margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+body{background:#eef2f8;color:#1c2733;display:flex;min-height:100vh}
+aside{width:220px;background:#fff;padding:22px 14px;border-right:1px solid #e3e9f2;flex:none}
+.logo{display:flex;gap:10px;align-items:center;padding:2px 8px 20px}
+.logo .ic{width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,#2f7bff,#1b5fe0);color:#fff;display:flex;align-items:center;justify-content:center;font-size:19px;font-weight:700}
+.logo b{font-size:19px}.logo small{display:block;color:#8494a7;font-size:11px}
+nav div{padding:11px 12px;border-radius:10px;color:#43536a;font-size:14.5px;margin:2px 0;cursor:pointer}
+nav .on{background:linear-gradient(135deg,#2f7bff,#1b5fe0);color:#fff;font-weight:600}
+nav .grp{color:#9aa9bc;font-size:11px;padding:16px 12px 5px;cursor:default}
+.foot{margin-top:44px;color:#9aa9bc;font-size:11.5px;line-height:1.7;padding:0 8px}
+main{flex:1;padding:26px 30px;min-width:0}
+h1{font-size:25px;display:inline}.sub{color:#8494a7;font-size:13.5px;margin-left:10px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.btn{border:1px solid #d7e0ec;background:#fff;border-radius:10px;padding:9px 16px;font-size:14px;cursor:pointer;color:#1c2733}
+.btn.pri{background:linear-gradient(135deg,#2f7bff,#1b5fe0);color:#fff;border:none;font-weight:600}
+.btn.danger{background:#fff;color:#d93a3a;border:1px solid #f3c2c2}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:20px 0 14px}
+.card{background:#fff;border-radius:16px;padding:17px 19px;box-shadow:0 2px 10px rgba(30,60,110,.05)}
+.card small{color:#8494a7;font-size:12.5px}.card b{display:block;font-size:25px;margin-top:5px}
+.card .warn{color:#e07b1b}.card .ok{color:#1d9e62}
+.safe{background:#eaf4ff;border:1px solid #cfe4ff;color:#24508f;border-radius:13px;padding:12px 16px;font-size:13.5px;margin-bottom:14px;line-height:1.65}
+.authbox{background:#fff7ea;border:1px solid #f3ddba;color:#7a5410;border-radius:13px;padding:14px 16px;font-size:13.5px;margin-bottom:14px;line-height:1.75}
+.authbox b{color:#5f4008}
+.chips{display:flex;gap:9px;margin-bottom:13px;flex-wrap:wrap}
+.chip{padding:7px 15px;border-radius:99px;background:#fff;border:1px solid #d7e0ec;font-size:13.5px;color:#43536a;cursor:pointer}
+.chip.on{background:#2f7bff;color:#fff;border-color:#2f7bff;font-weight:600}
+.panel{background:#fff;border-radius:16px;box-shadow:0 2px 10px rgba(30,60,110,.05);overflow:hidden}
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+th{text-align:left;color:#8494a7;font-size:12.5px;padding:13px 16px;border-bottom:1px solid #edf1f7;font-weight:500}
+td{padding:13px 16px;border-bottom:1px solid #f2f5fa;font-size:14px;vertical-align:middle;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+tr:last-child td{border-bottom:none}
+.name b{font-size:14.5px}.name small{display:block;color:#8494a7;font-size:12px;margin-top:2px;overflow:hidden;text-overflow:ellipsis}
+.tag{display:inline-block;padding:3px 10px;border-radius:99px;font-size:12px}
+.t-orphan{background:#fff1e2;color:#c46a10}.t-empty{background:#eef2f8;color:#66788f}.t-locked{background:#fdecec;color:#c43d3d}.t-share{background:#e8f6ee;color:#1d7a4c}
+input[type=checkbox]{width:17px;height:17px;accent-color:#2f7bff;vertical-align:middle}
+.bar{position:sticky;bottom:0;background:#fff;border-top:1px solid #e3e9f2;padding:14px 20px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.bar b{color:#e07b1b}
+select{padding:8px 10px;border:1px solid #d7e0ec;border-radius:9px;font-size:13.5px;background:#fff}
+.empty{padding:44px 20px;text-align:center;color:#8494a7;font-size:14px;line-height:1.9}
+.page{display:none}.page.on{display:block}
+.modal{position:fixed;inset:0;background:rgba(20,35,60,.45);display:none;align-items:center;justify-content:center;z-index:50;padding:16px}
+.modal.on{display:flex}
+.modal .box{background:#fff;border-radius:18px;max-width:520px;width:100%;padding:24px;max-height:85vh;overflow:auto}
+.modal h2{font-size:19px;margin-bottom:12px}
+.modal .list{font-size:13px;color:#43536a;line-height:1.8;word-break:break-all;background:#f6f9fd;border-radius:12px;padding:12px 14px;margin:12px 0;max-height:220px;overflow:auto}
+.modal .row{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:96px;background:#1c2733;color:#fff;border-radius:12px;padding:12px 18px;font-size:14px;display:none;z-index:60;max-width:92vw;text-align:center;line-height:1.6}
+.toast.on{display:block}
+.kv{font-size:14px;line-height:2;color:#43536a}.kv b{color:#1c2733}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;word-break:break-all}
+@media(max-width:700px){
+aside{display:none}main{padding:16px 14px 170px}.cards{grid-template-columns:1fr 1fr}
+.panel table{display:none}
+.mcard{background:#fff;border-radius:15px;padding:15px 16px;margin-bottom:11px;box-shadow:0 2px 10px rgba(30,60,110,.05)}
+.mcard .r1{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.mcard small{color:#8494a7;display:block;margin-top:5px;font-size:12px;word-break:break-all;line-height:1.6}
+.bottomnav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid #e3e9f2;display:flex;justify-content:space-around;padding:10px 0 14px;font-size:12.5px;color:#66788f;z-index:40}
+.bottomnav span{cursor:pointer;padding:2px 8px}
+.bottomnav .on{color:#1b5fe0;font-weight:700}
+.bar{position:fixed;bottom:56px;left:10px;right:10px;border-radius:14px;box-shadow:0 6px 24px rgba(30,60,110,.16);border:1px solid #e3e9f2;padding:11px 14px;font-size:13.5px;z-index:39}
+.bar select{max-width:170px}.card b{font-size:21px}
+h1{font-size:22px}
+}
+@media(min-width:701px){.mcard,.bottomnav{display:none}}
+</style>
+</head>
+<body>
+<aside>
+<div class="logo"><div class="ic">清</div><div><b>墨清</b><small>InkClean · 残留清理</small></div></div>
+<nav>
+<div class="grp">清理</div>
+<div data-page="scan" class="on">残留扫描</div>
+<div data-page="records">清理记录</div>
+<div data-page="trash">回收站</div>
+<div class="grp">系统</div>
+<div data-page="settings">设置</div>
+</nav>
+<div class="foot">仅飞牛管理员可进入<br>绝不自动删除 · 先预览后确认</div>
+</aside>
+
+<main>
+<!-- 扫描页 -->
+<section class="page on" id="page-scan">
+<div class="top"><div><h1>卸载残留</h1><span class="sub" id="scanMeta">尚未扫描</span></div>
+<div><button class="btn" onclick="showPage('settings')">扫描设置</button>
+<button class="btn pri" id="scanBtn" onclick="doScan()">重新扫描</button></div></div>
+<div class="cards">
+<div class="card"><small>发现残留（疑似）</small><b id="cCount">—</b></div>
+<div class="card"><small>可释放空间</small><b class="warn" id="cSize">—</b></div>
+<div class="card"><small>已选</small><b id="cSel">0 处 · 0 B</b></div>
+<div class="card"><small>受保护（不碰）</small><b class="ok" id="cProt">—</b></div>
+</div>
+<div class="safe" id="basisBox">安全规则：已安装/运行中应用的数据永不列入清理；系统目录黑名单；默认先移入墨清回收站，可恢复，回收站不会自动清空。绝不自动删除。</div>
+<div class="authbox" id="authBox" style="display:none"></div>
+<div class="chips" id="chips"></div>
+<div class="panel" id="panel">
+<table>
+<colgroup><col style="width:44px"><col style="width:30%"><col style="width:15%"><col style="width:12%"><col style="width:16%"><col style="width:14%"></colgroup>
+<thead><tr><th><input type="checkbox" id="checkAll" onchange="toggleAll(this)"></th><th>残留</th><th>类型</th><th>大小</th><th>最后修改</th><th>疑似来源</th></tr></thead>
+<tbody id="tbody"></tbody>
+</table>
+<div id="mcards"></div>
+<div class="empty" id="emptyBox" style="display:none"></div>
+<div class="bar">
+<span>已选 <span id="selCount">0</span> 处，共 <b id="selSize">0 B</b></span>
+<span><select id="modeSel">
+<option value="trash">移入回收站（可恢复）</option>
+<option value="delete">直接删除（不可恢复）</option>
+</select>
+<button class="btn pri" id="cleanBtn" onclick="confirmClean()">清理所选</button></span>
+</div>
+</div>
+</section>
+
+<!-- 记录页 -->
+<section class="page" id="page-records">
+<div class="top"><div><h1>清理记录</h1><span class="sub">每一次清理、恢复、清空回收站都有记录</span></div>
+<button class="btn" onclick="loadRecords()">刷新</button></div>
+<div class="panel" style="margin-top:20px"><div id="recordsBox"></div></div>
+</section>
+
+<!-- 回收站页 -->
+<section class="page" id="page-trash">
+<div class="top"><div><h1>回收站</h1><span class="sub">移入的残留在这里，可恢复到原位置；不会自动清空</span></div>
+<div><button class="btn" onclick="loadTrash()">刷新</button>
+<button class="btn danger" onclick="confirmEmptyTrash()">清空回收站</button></div></div>
+<div class="panel" style="margin-top:20px"><div id="trashBox"></div></div>
+</section>
+
+<!-- 设置页 -->
+<section class="page" id="page-settings">
+<div class="top"><div><h1>设置</h1><span class="sub">扫描范围、授权状态与安全规则</span></div>
+<button class="btn" onclick="loadStatus()">刷新状态</button></div>
+<div class="panel" style="margin-top:20px;padding:20px">
+<div class="kv" id="settingsBox">加载中…</div>
+</div>
+<div class="authbox" style="margin-top:14px">
+<b>授权目录步骤（扫描不到或显示无权限时）：</b><br>
+1. 在飞牛桌面右键「墨清」图标 → 应用设置 → 授权目录；<br>
+2. 添加各存储卷的 <span class="mono">@appdata</span> 与 <span class="mono">@appshare</span> 目录（如 <span class="mono">/vol1/@appdata</span>、<span class="mono">/vol1/@appshare</span>），保存；<br>
+3. 重启墨清（授权目录在启动时注入，不重启不生效）；<br>
+4. 回到「残留扫描」点重新扫描，确认根目录状态变为可读可写。
+</div>
+<div class="safe" style="margin-top:14px">
+安全规则：仅飞牛管理员可进入；已安装/运行中应用与墨清自身的数据永不列入清理；
+/etc、/proc、/sys、/dev、卷根等系统黑名单绝不碰；清理目标必须是扫描根目录的直接子项，
+清理时重新校验路径防穿越与 symlink 逃逸；默认移入回收站可恢复；绝不自动删除，
+回收站也不会自动清空。
+</div>
+</section>
+</main>
+
+<div class="bottomnav">
+<span data-page="scan" class="on">残留扫描</span>
+<span data-page="records">清理记录</span>
+<span data-page="trash">回收站</span>
+<span data-page="settings">设置</span>
+</div>
+
+<div class="modal" id="modal"><div class="box">
+<h2 id="modalTitle">确认清理</h2>
+<div id="modalBody"></div>
+<div class="row">
+<button class="btn" onclick="closeModal()">取消</button>
+<button class="btn pri" id="modalOk">确认</button>
+</div>
+</div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const base = location.pathname.replace(/\/$/,'');
+let scan = null, filter = 'all', selected = new Set();
+const typeName = {orphan:'孤儿数据目录', empty:'空目录壳', share:'共享残留', locked:'无权限'};
+const typeClass = {orphan:'t-orphan', empty:'t-empty', share:'t-share', locked:'t-locked'};
+
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function fmtSize(n){if(n==null)return '—';const u=['B','KB','MB','GB','TB'];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++}return (i===0?n:n.toFixed(n>=100?0:1))+' '+u[i]}
+function fmtDate(t){if(!t)return '—';const d=new Date(t);if(isNaN(d))return '—';return d.toISOString().slice(0,10)}
+function fmtTime(t){if(!t)return '—';const d=new Date(t);if(isNaN(d))return '—';const p=x=>String(x).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())}
+function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('on');setTimeout(()=>t.classList.remove('on'),4200)}
+
+function showPage(name){
+  document.querySelectorAll('.page').forEach(p=>p.classList.toggle('on',p.id==='page-'+name));
+  document.querySelectorAll('[data-page]').forEach(n=>n.classList.toggle('on',n.dataset.page===name));
+  if(name==='records')loadRecords();
+  if(name==='trash')loadTrash();
+  if(name==='settings')loadStatus();
+}
+document.querySelectorAll('[data-page]').forEach(n=>n.addEventListener('click',()=>showPage(n.dataset.page)));
+
+async function api(path, opts){
+  const r = await fetch(base+path, opts);
+  if(!r.ok) throw new Error(await r.text() || ('HTTP '+r.status));
+  return r.json();
+}
+
+async function doScan(){
+  const btn=document.getElementById('scanBtn');
+  btn.disabled=true;btn.textContent='扫描中…';
+  try{
+    scan = await api('/api/scan');
+    selected = new Set();
+    renderScan();
+  }catch(e){ toast('扫描失败：'+e.message); }
+  btn.disabled=false;btn.textContent='重新扫描';
+}
+
+function visibleItems(){
+  if(!scan) return [];
+  return scan.items.filter(it=>filter==='all'||it.type===filter);
+}
+
+function renderScan(){
+  const items=scan.items||[];
+  document.getElementById('scanMeta').textContent =
+    '上次扫描 '+fmtTime(scan.scannedAt)+' · 用时 '+((scan.durationMs||0)<1000?'<1 秒':Math.round(scan.durationMs/1000)+' 秒');
+  document.getElementById('cCount').textContent = items.length+' 处';
+  document.getElementById('cSize').textContent = fmtSize(scan.totalSize);
+  document.getElementById('cProt').textContent = (scan.protectedCount||0)+' 处受保护';
+  document.getElementById('basisBox').textContent =
+    '安全规则：已装/运行中应用的数据永不列入清理；系统黑名单；默认移入回收站可恢复，不会自动清空。'+(scan.basis||'');
+
+  const authBox=document.getElementById('authBox');
+  const badRoots=(scan.roots||[]).filter(r=>r.needAuth);
+  if(badRoots.length){
+    authBox.style.display='block';
+    authBox.innerHTML='<b>有目录还扫不到（未授权或无权限）：</b><br>'+
+      badRoots.map(r=>'<span class="mono">'+esc(r.path)+'</span>'+(r.error?'（'+esc(r.error)+'）':'')).join('<br>')+
+      '<br><b>处理：</b>飞牛桌面右键「墨清」图标 → 应用设置 → 授权目录，添加上面的 @appdata/@appshare 目录，保存后<b>重启墨清</b>，再回来重新扫描。';
+  }else{
+    authBox.style.display='none';
+  }
+
+  const counts={all:items.length};
+  items.forEach(it=>counts[it.type]=(counts[it.type]||0)+1);
+  const chipDefs=[['all','全部'],['orphan','孤儿数据目录'],['empty','空目录壳'],['share','共享残留'],['locked','无权限']];
+  document.getElementById('chips').innerHTML=chipDefs
+    .filter(([k])=>k==='all'||counts[k])
+    .map(([k,label])=>'<span class="chip'+(filter===k?' on':'')+'" onclick="setFilter(\''+k+'\')">'+label+' '+(counts[k]||0)+'</span>').join('');
+
+  const vis=visibleItems();
+  const tbody=document.getElementById('tbody');
+  tbody.innerHTML=vis.map(it=>{
+    const dis=it.selectable?'':'disabled';
+    const chk=selected.has(it.path)?'checked':'';
+    const reason=it.reason?' title="'+esc(it.reason)+'"':'';
+    return '<tr><td><input type="checkbox" '+dis+' '+chk+reason+' onchange="toggleSel(\''+esc(it.path).replace(/'/g,"\\'")+'\',this.checked)"></td>'+
+      '<td class="name"><b>'+esc(it.name)+'</b><small>'+esc(it.path)+'</small></td>'+
+      '<td><span class="tag '+typeClass[it.type]+'">'+typeName[it.type]+'</span></td>'+
+      '<td>'+(it.type==='locked'?'未知':fmtSize(it.size)+(it.sizeApprox?'（约）':''))+'</td>'+
+      '<td>'+fmtDate(it.modTime)+'</td>'+
+      '<td title="'+esc(it.source)+'">'+esc(it.source)+'</td></tr>';
+  }).join('');
+  document.getElementById('mcards').innerHTML=vis.map(it=>{
+    const dis=it.selectable?'':'disabled';
+    const chk=selected.has(it.path)?'checked':'';
+    return '<div class="mcard"><div class="r1"><b><input type="checkbox" '+dis+' '+chk+' onchange="toggleSel(\''+esc(it.path).replace(/'/g,"\\'")+'\',this.checked)"> '+esc(it.name)+'</b>'+
+      '<span class="tag '+typeClass[it.type]+'">'+typeName[it.type]+'</span></div>'+
+      '<small>'+esc(it.path)+' · '+(it.type==='locked'?'大小未知':fmtSize(it.size))+' · '+fmtDate(it.modTime)+' 修改<br>疑似来源：'+esc(it.source)+(it.reason?'<br>'+esc(it.reason):'')+'</small></div>';
+  }).join('');
+
+  const emptyBox=document.getElementById('emptyBox');
+  if(!vis.length){
+    emptyBox.style.display='block';
+    if(items.length===0 && badRoots.length){
+      emptyBox.innerHTML='还没有扫到残留——先按上方步骤授权 @appdata/@appshare 并重启墨清，再重新扫描。<br>右键「墨清」图标 → 应用设置 → 授权目录 → 保存 → 重启墨清。';
+    }else if(items.length===0){
+      emptyBox.innerHTML='没有发现疑似残留。已装/运行中应用的数据都在受保护名单里，不会列在这里。';
+    }else{
+      emptyBox.innerHTML='这个分类下没有残留。';
+    }
+  }else{
+    emptyBox.style.display='none';
+  }
+  updateSel();
+}
+
+function setFilter(k){filter=k;renderScan()}
+function toggleSel(path,on){ if(on)selected.add(path);else selected.delete(path); updateSel(); syncChecks(); }
+function toggleAll(box){
+  visibleItems().forEach(it=>{ if(it.selectable){ if(box.checked)selected.add(it.path);else selected.delete(it.path);} });
+  renderScan();
+}
+function syncChecks(){
+  document.querySelectorAll('#tbody input[type=checkbox],#mcards input[type=checkbox]').forEach(()=>{});
+}
+function selectedItems(){
+  if(!scan)return[];
+  return scan.items.filter(it=>selected.has(it.path)&&it.selectable);
+}
+function updateSel(){
+  const sel=selectedItems();
+  const size=sel.reduce((a,it)=>a+it.size,0);
+  document.getElementById('cSel').textContent=sel.length+' 处 · '+fmtSize(size);
+  document.getElementById('selCount').textContent=sel.length;
+  document.getElementById('selSize').textContent=fmtSize(size);
+  document.getElementById('cleanBtn').disabled=!sel.length;
+}
+
+function openModal(title, bodyHTML, okText, onOk, danger){
+  document.getElementById('modalTitle').textContent=title;
+  document.getElementById('modalBody').innerHTML=bodyHTML;
+  const ok=document.getElementById('modalOk');
+  ok.textContent=okText;
+  ok.className='btn '+(danger?'danger':'pri');
+  ok.onclick=async()=>{closeModal();await onOk();};
+  document.getElementById('modal').classList.add('on');
+}
+function closeModal(){document.getElementById('modal').classList.remove('on')}
+
+function confirmClean(){
+  const sel=selectedItems();
+  if(!sel.length){toast('先勾选要清理的残留');return}
+  const mode=document.getElementById('modeSel').value;
+  const size=sel.reduce((a,it)=>a+it.size,0);
+  const modeText=mode==='trash'?'移入墨清回收站（可恢复）':'直接删除（不可恢复！）';
+  openModal('确认清理',
+    '<div class="kv">将'+modeText+' <b>'+sel.length+' 处</b>残留，共 <b>'+fmtSize(size)+'</b>。'+
+    (mode==='delete'?'<br>直接删除后无法恢复，拿不准的请改选「移入回收站」。':'<br>移入后可在「回收站」页恢复到原位置。')+
+    '<br>以下均为疑似残留，请确认每一项都确实无用：</div>'+
+    '<div class="list">'+sel.map(it=>esc(it.path)+'（'+fmtSize(it.size)+'）').join('<br>')+'</div>',
+    '确认清理 '+sel.length+' 处',
+    async()=>{
+      try{
+        const rec=await api('/api/clean',{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({paths:sel.map(it=>it.path),mode})});
+        const ok=rec.items.filter(i=>i.ok).length;
+        const fail=rec.items.filter(i=>!i.ok);
+        toast('清理完成：成功 '+ok+' 处'+(fail.length?'，失败 '+fail.length+' 处（见清理记录）':'')+'，共 '+fmtSize(rec.totalSize));
+        await doScan();
+      }catch(e){toast('清理失败：'+e.message)}
+    }, mode==='delete');
+}
+
+async function loadRecords(){
+  try{
+    const recs=await api('/api/records');
+    const box=document.getElementById('recordsBox');
+    if(!recs.length){box.innerHTML='<div class="empty">还没有清理记录。扫描并清理一次后，这里会留下完整记录。</div>';return}
+    const actionName={clean:'清理',restore:'恢复','empty-trash':'清空回收站'};
+    box.innerHTML=recs.map(rec=>{
+      const ok=rec.items.filter(i=>i.ok).length;
+      return '<div style="padding:16px 20px;border-bottom:1px solid #f2f5fa">'+
+        '<b>'+(actionName[rec.action]||rec.action)+(rec.mode==='delete'?'（直接删除）':rec.mode==='trash'?'（移入回收站）':'')+'</b> '+
+        '<span style="color:#8494a7;font-size:13px">'+fmtTime(rec.time)+' · '+esc(rec.actor)+' · 成功 '+ok+'/'+rec.items.length+' 处 · '+fmtSize(rec.totalSize)+'</span>'+
+        '<div class="mono" style="color:#43536a;margin-top:8px;line-height:1.8">'+
+        rec.items.map(i=>(i.ok?'✓ ':'✗ ')+esc(i.path)+'（'+fmtSize(i.size)+'）'+(i.error?' — '+esc(i.error):'')).join('<br>')+
+        '</div></div>';
+    }).join('');
+  }catch(e){toast('加载记录失败：'+e.message)}
+}
+
+async function loadTrash(){
+  try{
+    const list=await api('/api/trash');
+    const box=document.getElementById('trashBox');
+    if(!list.length){box.innerHTML='<div class="empty">回收站是空的。清理时选择「移入回收站」的残留会出现在这里，可恢复。</div>';return}
+    box.innerHTML=list.map(it=>
+      '<div style="padding:16px 20px;border-bottom:1px solid #f2f5fa;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">'+
+      '<div><b>'+esc(it.name)+'</b> <span style="color:#8494a7;font-size:13px">'+fmtSize(it.size)+' · '+fmtTime(it.deletedAt)+' 移入</span>'+
+      '<div class="mono" style="color:#8494a7;margin-top:4px">原位置：'+esc(it.originalPath)+'</div></div>'+
+      '<button class="btn" onclick="restoreTrash(\''+esc(it.id)+'\')">恢复到原位置</button></div>'
+    ).join('');
+  }catch(e){toast('加载回收站失败：'+e.message)}
+}
+
+async function restoreTrash(id){
+  try{
+    const res=await api('/api/trash/restore',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});
+    if(res.error) toast('恢复失败：'+res.error);
+    else toast('已恢复到原位置');
+    loadTrash();
+  }catch(e){toast('恢复失败：'+e.message)}
+}
+
+function confirmEmptyTrash(){
+  openModal('清空回收站',
+    '<div class="kv">回收站里的残留将被<b>永久删除</b>，无法恢复。确定要清空吗？</div>',
+    '确认清空',
+    async()=>{
+      try{
+        const rec=await api('/api/trash/empty',{method:'POST'});
+        toast('回收站已清空：'+rec.items.filter(i=>i.ok).length+' 处，共 '+fmtSize(rec.totalSize));
+        loadTrash();
+      }catch(e){toast('清空失败：'+e.message)}
+    }, true);
+}
+
+async function loadStatus(){
+  try{
+    const st=await api('/api/status');
+    const roots=(st.roots||[]).map(r=>{
+      const state=!r.exists?'不存在':!r.readable?'无权限（需授权）':r.writable?'可读可写':'可读不可写（需授权）';
+      const src=r.source==='authorized'?'授权目录':'探测';
+      return '<div><span class="mono">'+esc(r.path)+'</span> — '+state+'（'+src+'）'+(r.error?'<br><span style="color:#c43d3d;font-size:12.5px">'+esc(r.error)+'</span>':'')+'</div>';
+    }).join('');
+    document.getElementById('settingsBox').innerHTML=
+      '<div>版本：<b>'+esc(st.version)+'</b>　当前用户：<b>'+esc(st.actor)+'</b>（仅飞牛管理员可进入）</div>'+
+      '<div>推断已装应用：<b>'+st.installedCount+' 个</b>（拿不到权威列表，结果均为疑似孤儿）</div>'+
+      '<div style="margin-top:10px"><b>扫描根目录：</b></div>'+(roots||'<div>无</div>')+
+      '<div style="margin-top:10px;color:#8494a7;font-size:13px">'+esc(st.basis||'')+'</div>';
+  }catch(e){toast('加载状态失败：'+e.message)}
+}
+
+doScan();
+</script>
+</body>
+</html>

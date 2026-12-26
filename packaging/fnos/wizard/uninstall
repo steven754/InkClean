@@ -1,0 +1,27 @@
+[
+  {
+    "stepTitle": "卸载墨清",
+    "items": [
+      {
+        "type": "radio",
+        "field": "wizard_delete_data",
+        "label": "应用数据处理",
+        "initValue": "keep",
+        "options": [
+          {
+            "label": "保留数据（回收站与清理记录保留，重装可恢复；回收站里的残留不会被删）",
+            "value": "keep"
+          },
+          {
+            "label": "删除数据（删除回收站与清理记录，不可恢复；回收站里的残留将一并永久删除）",
+            "value": "delete"
+          }
+        ]
+      },
+      {
+        "type": "tips",
+        "helpText": "默认保留数据。选择删除数据将清除墨清的回收站与清理记录，回收站中尚未恢复的残留会被永久删除，无法找回。"
+      }
+    ]
+  }
+]

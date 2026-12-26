@@ -1,0 +1,4 @@
+#!/bin/bash
+# 无安装密码：仅飞牛管理员经统一网关进入。
+mkdir -p "${TRIM_PKGVAR}"
+exit 0

@@ -1,0 +1,1 @@
+{".url": {"inkclean.Application": {"title": "墨清", "icon": "images/icon_{0}.png", "type": "iframe", "protocol": "", "gatewayPrefix": "/app/inkclean", "gatewaySocket": "app.sock", "url": "/app/inkclean", "allUsers": false, "control": {"accessPerm": "readonly"}}}}
