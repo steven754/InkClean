@@ -20,13 +20,41 @@ var indexHTML []byte
 //go:embed icon.png
 var iconPNG []byte
 
+// Service 是 Web 层调用的清理服务。生产环境是 root helper 的客户端
+// （Web 进程降权运行，自身无权动残留目录）；本地开发/测试可用
+// LocalService 直连 Scanner。
+type Service interface {
+	Scan() (clean.ScanResult, error)
+	Clean(paths []string, mode, actor string) (clean.Record, error)
+	TrashList() ([]clean.TrashEntry, error)
+	Restore(id, actor string) (clean.Record, error)
+	EmptyTrash(actor string) (clean.Record, error)
+	Records() ([]clean.Record, error)
+}
+
+// LocalService 把 clean.Scanner 适配成 Service（仅本地开发/测试）。
+type LocalService struct{ Scanner *clean.Scanner }
+
+func (l LocalService) Scan() (clean.ScanResult, error) { return l.Scanner.Scan(), nil }
+func (l LocalService) Clean(paths []string, mode, actor string) (clean.Record, error) {
+	return l.Scanner.Clean(paths, mode, actor)
+}
+func (l LocalService) TrashList() ([]clean.TrashEntry, error) { return l.Scanner.TrashList(), nil }
+func (l LocalService) Restore(id, actor string) (clean.Record, error) {
+	return l.Scanner.Restore(id, actor)
+}
+func (l LocalService) EmptyTrash(actor string) (clean.Record, error) {
+	return l.Scanner.EmptyTrash(actor)
+}
+func (l LocalService) Records() ([]clean.Record, error) { return l.Scanner.Records(), nil }
+
 type Handler struct {
-	scanner *clean.Scanner
+	svc     Service
 	version string
 }
 
-func New(scanner *clean.Scanner, version string) *Handler {
-	return &Handler{scanner: scanner, version: version}
+func New(svc Service, version string) *Handler {
+	return &Handler{svc: svc, version: version}
 }
 
 type gatewayKey struct{}
@@ -137,11 +165,20 @@ func (h *Handler) icon(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) apiScan(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, h.scanner.Scan())
+	res, err := h.svc.Scan()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	writeJSON(w, res)
 }
 
 func (h *Handler) apiStatus(w http.ResponseWriter, r *http.Request) {
-	res := h.scanner.Scan()
+	res, err := h.svc.Scan()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
 	writeJSON(w, map[string]interface{}{
 		"version":        h.version,
 		"actor":          actorOf(r),
@@ -167,7 +204,7 @@ func (h *Handler) apiClean(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "请求格式错误", http.StatusBadRequest)
 		return
 	}
-	rec, err := h.scanner.Clean(req.Paths, req.Mode, actorOf(r))
+	rec, err := h.svc.Clean(req.Paths, req.Mode, actorOf(r))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -177,7 +214,12 @@ func (h *Handler) apiClean(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) apiTrash(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, h.scanner.TrashList())
+	list, err := h.svc.TrashList()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	writeJSON(w, list)
 }
 
 func (h *Handler) apiTrashRestore(w http.ResponseWriter, r *http.Request) {
@@ -192,7 +234,7 @@ func (h *Handler) apiTrashRestore(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "请求格式错误", http.StatusBadRequest)
 		return
 	}
-	rec, err := h.scanner.Restore(req.ID, actorOf(r))
+	rec, err := h.svc.Restore(req.ID, actorOf(r))
 	if err != nil {
 		writeJSON(w, map[string]interface{}{"record": rec, "error": err.Error()})
 		return
@@ -205,7 +247,7 @@ func (h *Handler) apiTrashEmpty(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	rec, err := h.scanner.EmptyTrash(actorOf(r))
+	rec, err := h.svc.EmptyTrash(actorOf(r))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -214,5 +256,10 @@ func (h *Handler) apiTrashEmpty(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) apiRecords(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, h.scanner.Records())
+	recs, err := h.svc.Records()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	writeJSON(w, recs)
 }

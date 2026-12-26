@@ -138,17 +138,15 @@ h1{font-size:22px}
 
 <!-- 设置页 -->
 <section class="page" id="page-settings">
-<div class="top"><div><h1>设置</h1><span class="sub">扫描范围、授权状态与安全规则</span></div>
+<div class="top"><div><h1>设置</h1><span class="sub">扫描范围、目录状态与安全规则</span></div>
 <button class="btn" onclick="loadStatus()">刷新状态</button></div>
 <div class="panel" style="margin-top:20px;padding:20px">
 <div class="kv" id="settingsBox">加载中…</div>
 </div>
 <div class="authbox" style="margin-top:14px">
-<b>授权目录步骤（扫描不到或显示无权限时）：</b><br>
-1. 在飞牛桌面右键「墨清」图标 → 应用设置 → 授权目录；<br>
-2. 添加各存储卷的 <span class="mono">@appdata</span> 与 <span class="mono">@appshare</span> 目录（如 <span class="mono">/vol1/@appdata</span>、<span class="mono">/vol1/@appshare</span>），保存；<br>
-3. 重启墨清（授权目录在启动时注入，不重启不生效）；<br>
-4. 回到「残留扫描」点重新扫描，确认根目录状态变为可读可写。
+<b>权限说明：</b>飞牛不允许把 <span class="mono">@appdata</span>/<span class="mono">@appshare</span> 系统目录授权给应用，
+墨清由 root helper 只做扫描/移回收站/恢复/清空等固定操作（路径白名单严格校验），
+Web 界面降权到包用户运行。若某目录显示不可读，先重启墨清再重新扫描。
 </div>
 <div class="safe" style="margin-top:14px">
 安全规则：仅飞牛管理员可进入；已安装/运行中应用与墨清自身的数据永不列入清理；
@@ -233,9 +231,9 @@ function renderScan(){
   const badRoots=(scan.roots||[]).filter(r=>r.needAuth);
   if(badRoots.length){
     authBox.style.display='block';
-    authBox.innerHTML='<b>有目录还扫不到（未授权或无权限）：</b><br>'+
+    authBox.innerHTML='<b>有目录还扫不到（不存在或不可读）：</b><br>'+
       badRoots.map(r=>'<span class="mono">'+esc(r.path)+'</span>'+(r.error?'（'+esc(r.error)+'）':'')).join('<br>')+
-      '<br><b>处理：</b>飞牛桌面右键「墨清」图标 → 应用设置 → 授权目录，添加上面的 @appdata/@appshare 目录，保存后<b>重启墨清</b>，再回来重新扫描。';
+      '<br><b>处理：</b>先<b>重启墨清</b>再重新扫描；仍扫不到请把本页截图发给开发者。';
   }else{
     authBox.style.display='none';
   }
@@ -272,7 +270,7 @@ function renderScan(){
   if(!vis.length){
     emptyBox.style.display='block';
     if(items.length===0 && badRoots.length){
-      emptyBox.innerHTML='还没有扫到残留——先按上方步骤授权 @appdata/@appshare 并重启墨清，再重新扫描。<br>右键「墨清」图标 → 应用设置 → 授权目录 → 保存 → 重启墨清。';
+      emptyBox.innerHTML='还没有扫到残留。点「重新扫描」再试；各卷 @appdata/@appshare 都可读且无残留时这里为空。';
     }else if(items.length===0){
       emptyBox.innerHTML='没有发现疑似残留。已装/运行中应用的数据都在受保护名单里，不会列在这里。';
     }else{
@@ -399,8 +397,8 @@ async function loadStatus(){
   try{
     const st=await api('/api/status');
     const roots=(st.roots||[]).map(r=>{
-      const state=!r.exists?'不存在':!r.readable?'无权限（需授权）':r.writable?'可读可写':'可读不可写（需授权）';
-      const src=r.source==='authorized'?'授权目录':'探测';
+      const state=!r.exists?'不存在':!r.readable?'不可读':r.writable?'可读可写':'可读不可写';
+      const src='各卷探测';
       return '<div><span class="mono">'+esc(r.path)+'</span> — '+state+'（'+src+'）'+(r.error?'<br><span style="color:#c43d3d;font-size:12.5px">'+esc(r.error)+'</span>':'')+'</div>';
     }).join('');
     document.getElementById('settingsBox').innerHTML=

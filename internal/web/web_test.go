@@ -27,7 +27,7 @@ func testHandler(t *testing.T) http.Handler {
 		InstalledDirs: []string{},
 		ProcDir:       filepath.Join(tmp, "proc"),
 	})
-	h := New(scanner, "0.1.0")
+	h := New(LocalService{Scanner: scanner}, "0.1.0")
 	mux := http.NewServeMux()
 	h.Register(mux, "/app/inkclean")
 	return RecoverMiddleware(GatewayMiddleware(mux))
@@ -58,9 +58,9 @@ func TestAdminCanAccess(t *testing.T) {
 func TestNonAdminForbiddenNoLeak(t *testing.T) {
 	h := testHandler(t)
 	for name, headers := range map[string]map[string]string{
-		"非管理员":  {"X-Trim-Isadmin": "false", "X-Trim-Username": "bob"},
-		"无身份头":  {},
-		"伪造空值":  {"X-Trim-Isadmin": ""},
+		"非管理员": {"X-Trim-Isadmin": "false", "X-Trim-Username": "bob"},
+		"无身份头": {},
+		"伪造空值": {"X-Trim-Isadmin": ""},
 	} {
 		for _, path := range []string{"/app/inkclean/", "/app/inkclean/api/scan", "/app/inkclean/api/trash", "/app/inkclean/api/records"} {
 			rec := req(h, path, headers)
@@ -78,7 +78,7 @@ func TestNoGatewayMarkerForbidden(t *testing.T) {
 	// 没有网关标记时，即使带管理员头也拒绝（防直连伪造）。
 	tmp := t.TempDir()
 	scanner := clean.New(clean.Config{DataDir: filepath.Join(tmp, "data"), InstalledDirs: []string{}})
-	h := New(scanner, "0.1.0")
+	h := New(LocalService{Scanner: scanner}, "0.1.0")
 	mux := http.NewServeMux()
 	h.Register(mux, "/app/inkclean")
 	rec := req(mux, "/app/inkclean/api/scan", map[string]string{"X-Trim-Isadmin": "true"})

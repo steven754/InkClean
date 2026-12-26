@@ -105,10 +105,10 @@ type ScanResult struct {
 }
 
 type RecordItem struct {
-	Path   string `json:"path"`
-	Size   int64  `json:"size"`
-	OK     bool   `json:"ok"`
-	Error  string `json:"error,omitempty"`
+	Path    string `json:"path"`
+	Size    int64  `json:"size"`
+	OK      bool   `json:"ok"`
+	Error   string `json:"error,omitempty"`
 	TrashID string `json:"trashId,omitempty"`
 }
 
@@ -554,7 +554,7 @@ func (s *Scanner) Scan() ScanResult {
 			case locked:
 				item.Type = TypeLocked
 				item.Selectable = false
-				item.Reason = "无权限读取，先按下方步骤授权目录并重启墨清"
+				item.Reason = "无权限读取（helper 应能读到，出现此项请重启墨清并反馈日志）"
 				item.Source = "无权限，来源未知"
 			case files == 0:
 				item.Type = TypeEmpty
@@ -569,7 +569,7 @@ func (s *Scanner) Scan() ScanResult {
 			}
 			if !root.Writable && item.Selectable {
 				item.Selectable = false
-				item.Reason = "所在目录不可写，先授权目录并重启墨清"
+				item.Reason = "所在目录不可写（helper 应能写，出现此项请重启墨清并反馈日志）"
 			}
 			res.Items = append(res.Items, item)
 			res.TotalSize += size
@@ -634,7 +634,7 @@ func (s *Scanner) validateTarget(path string) error {
 		}
 	}
 	if !matched {
-		return fmt.Errorf("不在授权/探测的扫描根目录下，拒绝清理")
+		return fmt.Errorf("不在各卷 @appdata/@appshare 扫描根目录下，拒绝清理")
 	}
 	// 目标本身是 symlink 时只删链接本身（Remove/RemoveAll 不跟随），
 	// 但仍要确认它不是指向受保护位置的链接被误当目录处理——链接本身
@@ -652,10 +652,10 @@ func (s *Scanner) validateTarget(path string) error {
 	}
 	// 无权限条目不清理（看不清内容就不动）
 	if _, _, _, locked, _ := s.measure(clean); locked {
-		return fmt.Errorf("无权限读取该目录，先授权目录并重启墨清后再试")
+		return fmt.Errorf("无权限读取该目录，拒绝清理")
 	}
 	if !writable(parent) {
-		return fmt.Errorf("所在目录不可写，先授权目录并重启墨清后再试")
+		return fmt.Errorf("所在目录不可写，拒绝清理")
 	}
 	return nil
 }
@@ -666,7 +666,7 @@ func newID() string {
 	return time.Now().Format("20060102-150405") + "-" + hex.EncodeToString(b[:4])
 }
 
-func (s *Scanner) trashDir() string  { return filepath.Join(s.cfg.DataDir, "trash") }
+func (s *Scanner) trashDir() string { return filepath.Join(s.cfg.DataDir, "trash") }
 func (s *Scanner) recordsPath() string {
 	return filepath.Join(s.cfg.DataDir, "records.json")
 }
@@ -873,6 +873,14 @@ func (s *Scanner) Restore(id, actor string) (Record, error) {
 	}
 	rec := Record{ID: newID(), Time: time.Now(), Actor: actor, Action: "restore"}
 	ri := RecordItem{Path: meta.OriginalPath, Size: meta.Size, TrashID: id}
+	// 恢复目标同样过白名单：必须是扫描根的直接子项、不在黑名单、
+	// 不是已装/运行中/自身（元数据被篡改也不能把文件写到任意位置）。
+	if err := s.validateRestoreTarget(meta.OriginalPath); err != nil {
+		ri.Error = err.Error()
+		rec.Items = append(rec.Items, ri)
+		s.appendRecord(rec)
+		return rec, err
+	}
 	src := filepath.Join(dir, meta.Name)
 	if _, err := os.Lstat(meta.OriginalPath); err == nil {
 		ri.Error = "原位置已存在同名目录，未覆盖；请先处理原位置再恢复"
@@ -917,4 +925,36 @@ func (s *Scanner) EmptyTrash(actor string) (Record, error) {
 	}
 	s.appendRecord(rec)
 	return rec, nil
+}
+
+// validateRestoreTarget 校验回收站恢复目标（原位置不存在时也要校验，
+// 因此不复用要求目标存在的 validateTarget）。
+func (s *Scanner) validateRestoreTarget(path string) error {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return fmt.Errorf("恢复目标路径不合法，拒绝恢复")
+	}
+	if s.IsBlacklisted(path) {
+		return fmt.Errorf("恢复目标命中系统黑名单，拒绝恢复")
+	}
+	parent := filepath.Dir(path)
+	realParent, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		return fmt.Errorf("恢复目标父目录不可达：%v", err)
+	}
+	matched := false
+	for _, r := range s.discoverRoots() {
+		if realRoot, err := filepath.EvalSymlinks(r.Path); err == nil && realParent == realRoot {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		return fmt.Errorf("恢复目标不在各卷 @appdata/@appshare 下，拒绝恢复")
+	}
+	norm := normalizeName(filepath.Base(path))
+	installed, _ := s.installedNames()
+	if installed[norm] || s.runningNames()[norm] || norm == normalizeName(s.cfg.SelfName) {
+		return fmt.Errorf("恢复目标疑似已装/运行中应用的数据，受保护，拒绝恢复")
+	}
+	return nil
 }
