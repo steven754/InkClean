@@ -42,7 +42,7 @@ func main() {
 	if *installed != "" {
 		cfg.InstalledDirs = strings.Split(*installed, ",")
 	}
-	h := web.New(web.LocalService{Scanner: clean.New(cfg)}, "0.2.0")
+	h := web.New(web.LocalService{Scanner: clean.New(cfg)}, "0.2.1")
 	mux := http.NewServeMux()
 	h.Register(mux, "")
 	inject := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

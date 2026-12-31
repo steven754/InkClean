@@ -40,7 +40,7 @@ td{padding:13px 16px;border-bottom:1px solid #f2f5fa;font-size:14px;vertical-ali
 tr:last-child td{border-bottom:none}
 .name b{font-size:14.5px}.name small{display:block;color:#8494a7;font-size:12px;margin-top:2px;overflow:hidden;text-overflow:ellipsis}
 .tag{display:inline-block;padding:3px 10px;border-radius:99px;font-size:12px}
-.t-orphan{background:#fff1e2;color:#c46a10}.t-empty{background:#eef2f8;color:#66788f}.t-locked{background:#fdecec;color:#c43d3d}.t-share{background:#e8f6ee;color:#1d7a4c}
+.t-orphan{background:#fff1e2;color:#c46a10}.t-protected{background:#e8f6ee;color:#1d7a4c}.t-empty{background:#eef2f8;color:#66788f}.t-locked{background:#fdecec;color:#c43d3d}.t-share{background:#e8f6ee;color:#1d7a4c}
 input[type=checkbox]{width:17px;height:17px;accent-color:#2f7bff;vertical-align:middle}
 .bar{position:sticky;bottom:0;background:#fff;border-top:1px solid #e3e9f2;padding:14px 20px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 .bar b{color:#e07b1b}
@@ -84,7 +84,7 @@ h1{font-size:22px}
 <div class="grp">系统</div>
 <div data-page="settings">设置</div>
 </nav>
-<div class="foot">仅飞牛管理员可进入<br>绝不自动删除 · 先预览后确认</div>
+<div class="foot">仅飞牛管理员可进入<br>在用目录一律保护<br>绝不自动删除 · 先预览后确认</div>
 </aside>
 
 <main>
@@ -119,6 +119,16 @@ h1{font-size:22px}
 <button class="btn pri" id="cleanBtn" onclick="confirmClean()">清理所选</button></span>
 </div>
 </div>
+<details class="panel" id="protPanel" style="margin-top:14px">
+<summary style="padding:15px 20px;cursor:pointer;font-size:14.5px"><b>已保护 / 在用</b> <span style="color:#8494a7" id="protSummary">—</span></summary>
+<div style="padding:0 20px 6px;color:#8494a7;font-size:13px;line-height:1.7">以下目录判定为在用（飞牛系统保留、已安装应用、有进程占用或近期有文件活动），只读展示，不可勾选清理。</div>
+<table>
+<colgroup><col style="width:30%"><col style="width:15%"><col style="width:12%"><col style="width:16%"><col style="width:27%"></colgroup>
+<thead><tr><th>目录</th><th>状态</th><th>大小</th><th>最后修改</th><th>保护原因</th></tr></thead>
+<tbody id="ptbody"></tbody>
+</table>
+<div id="pmcards" style="padding:0 14px"></div>
+</details>
 </section>
 
 <!-- 记录页 -->
@@ -149,7 +159,7 @@ h1{font-size:22px}
 Web 界面降权到包用户运行。若某目录显示不可读，先重启墨清再重新扫描。
 </div>
 <div class="safe" style="margin-top:14px">
-安全规则：仅飞牛管理员可进入；已安装/运行中应用与墨清自身的数据永不列入清理；
+安全规则：仅飞牛管理员可进入；在用/活动目录一律保护、永不列入清理（飞牛系统保留目录如 fnos-audit、与已安装应用对应的目录、有进程打开文件或以之为工作目录的目录、近期有文件活动的目录，只在「已保护/在用」只读列表展示，清理接口也会拒绝受保护路径）；
 /etc、/proc、/sys、/dev、卷根等系统黑名单绝不碰；清理目标必须是扫描根目录的直接子项，
 清理时重新校验路径防穿越与 symlink 逃逸；默认移入回收站可恢复；绝不自动删除，
 回收站也不会自动清空。
@@ -177,11 +187,11 @@ Web 界面降权到包用户运行。若某目录显示不可读，先重启墨�
 <script>
 const base = location.pathname.replace(/\/$/,'');
 let scan = null, filter = 'all', selected = new Set();
-const typeName = {orphan:'孤儿数据目录', empty:'空目录壳', share:'共享残留', locked:'无权限'};
-const typeClass = {orphan:'t-orphan', empty:'t-empty', share:'t-share', locked:'t-locked'};
+const typeName = {orphan:'孤儿数据目录', empty:'空目录壳', share:'共享残留', locked:'无权限', protected:'已保护/在用'};
+const typeClass = {orphan:'t-orphan', empty:'t-empty', share:'t-share', locked:'t-locked', protected:'t-protected'};
 
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function fmtSize(n){if(n==null)return '—';const u=['B','KB','MB','GB','TB'];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++}return (i===0?n:n.toFixed(n>=100?0:1))+' '+u[i]}
+function fmtSize(n){if(n==null||n<0)return '—';const u=['B','KB','MB','GB','TB'];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++}return (i===0?n:n.toFixed(n>=100?0:1))+' '+u[i]}
 function fmtDate(t){if(!t)return '—';const d=new Date(t);if(isNaN(d))return '—';return d.toISOString().slice(0,10)}
 function fmtTime(t){if(!t)return '—';const d=new Date(t);if(isNaN(d))return '—';const p=x=>String(x).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())}
 function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('on');setTimeout(()=>t.classList.remove('on'),4200)}
@@ -225,7 +235,8 @@ function renderScan(){
   document.getElementById('cSize').textContent = fmtSize(scan.totalSize);
   document.getElementById('cProt').textContent = (scan.protectedCount||0)+' 处受保护';
   document.getElementById('basisBox').textContent =
-    '安全规则：已装/运行中应用的数据永不列入清理；系统黑名单；默认移入回收站可恢复，不会自动清空。'+(scan.basis||'');
+    '安全规则：默认移入回收站可恢复，不会自动清空；绝不自动删除。'+(scan.basis||'');
+  renderProtected();
 
   const authBox=document.getElementById('authBox');
   const badRoots=(scan.roots||[]).filter(r=>r.needAuth);
@@ -282,6 +293,21 @@ function renderScan(){
   updateSel();
 }
 
+function renderProtected(){
+  const prot=(scan&&scan.protected)||[];
+  document.getElementById('protSummary').textContent =
+    prot.length+' 处受保护，只读不可清理（点击展开/收起）';
+  document.getElementById('ptbody').innerHTML=prot.map(it=>
+    '<tr><td class="name"><b>'+esc(it.name)+'</b><small>'+esc(it.path)+'</small></td>'+
+    '<td><span class="tag t-protected">已保护/在用</span></td>'+
+    '<td>'+fmtSize(it.size)+(it.sizeApprox?'（约）':'')+'</td>'+
+    '<td>'+fmtDate(it.modTime)+'</td>'+
+    '<td title="'+esc(it.reason||it.source)+'">'+esc(it.reason||it.source)+'</td></tr>').join('');
+  document.getElementById('pmcards').innerHTML=prot.map(it=>
+    '<div class="mcard"><div class="r1"><b>'+esc(it.name)+'</b>'+
+    '<span class="tag t-protected">已保护/在用</span></div>'+
+    '<small>'+esc(it.path)+' · '+fmtSize(it.size)+' · '+fmtDate(it.modTime)+' 修改<br>保护原因：'+esc(it.reason||it.source)+'</small></div>').join('');
+}
 function setFilter(k){filter=k;renderScan()}
 function toggleSel(path,on){ if(on)selected.add(path);else selected.delete(path); updateSel(); syncChecks(); }
 function toggleAll(box){

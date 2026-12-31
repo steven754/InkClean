@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/steven754/InkClean/internal/clean"
 )
@@ -21,11 +22,16 @@ func testHandler(t *testing.T) http.Handler {
 	if err := os.WriteFile(filepath.Join(orphan, "data.db"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// 静置超过活动保护窗口才是真残留（近期活动目录受在用保护）
+	old := time.Now().Add(-30 * 24 * time.Hour)
+	_ = os.Chtimes(filepath.Join(orphan, "data.db"), old, old)
+	_ = os.Chtimes(orphan, old, old)
 	scanner := clean.New(clean.Config{
 		DataDir:       filepath.Join(tmp, "data"),
 		VolGlob:       filepath.Join(tmp, "vol*"),
 		InstalledDirs: []string{},
 		ProcDir:       filepath.Join(tmp, "proc"),
+		VarAppsDir:    filepath.Join(tmp, "var-apps-nonexistent"),
 	})
 	h := New(LocalService{Scanner: scanner}, "0.1.0")
 	mux := http.NewServeMux()

@@ -4,6 +4,11 @@
 //   - 只扫描授权目录（TRIM_DATA_ACCESSIBLE_PATHS）与各卷 @appdata/@appshare
 //     的顶层条目；清理目标必须是扫描根的直接子项，清理时重新校验。
 //   - 已安装/运行中应用（推断）、墨清自身、系统黑名单路径永不列入可清理。
+//   - 在用/活动数据目录一律保护（0.2.1，针对 fnos-audit 被误列可清理的
+//     审核驳回）：飞牛系统保留目录（fnos-*/trim-* 等）、与已安装应用对应
+//     的目录、被进程打开（/proc fd/cwd）或引用的目录、近期有文件活动的
+//     目录，都不出现在可清理列表，只在「已保护/在用」只读列表展示；
+//     清理时 helper 侧用同一套判定复查并拒绝受保护路径（纵深防御）。
 //   - 拿不到权威已装列表时，所有结果降级为「疑似孤儿，需人工确认」，
 //     判定依据随扫描结果一起返回给 UI 明说。
 //   - 默认移入应用数据目录内的回收站（可恢复），绝不自动删除任何东西；
@@ -34,7 +39,15 @@ const (
 	TypeEmpty  = "empty"  // 空目录壳
 	TypeShare  = "share"  // 共享残留
 	TypeLocked = "locked" // 无权限
+	// TypeProtected 是已保护/在用条目：只读展示，永不可勾选清理。
+	TypeProtected = "protected"
 )
+
+// DefaultActivityWindow 是「近期有文件活动」的判定窗口：目录内任一文件
+// （含目录本身）的修改时间在此窗口内，即视为在用并保护。刚卸载应用的
+// 残留会因此先受保护，静置超过窗口后才可能列为可清理——宁可晚清，
+// 不可误清正在使用的数据（如 fnos-audit 审计日志）。
+const DefaultActivityWindow = 7 * 24 * time.Hour
 
 // 清理方式。
 const (
@@ -62,6 +75,15 @@ type Config struct {
 	ProcDir string
 	// ReadDirFn 供测试注入权限错误；默认 os.ReadDir。
 	ReadDirFn func(string) ([]os.DirEntry, error)
+	// VarAppsDir 默认 /var/apps：飞牛已装应用注册目录，其子目录的
+	// var/etc/home/tmp/meta/shares 软链接指向各卷 @appdata 等真实数据
+	// 目录，链接目标即已装应用数据，精确保护。测试时指向模拟目录。
+	VarAppsDir string
+	// ActivityWindow 是近期活动保护窗口；0 用 DefaultActivityWindow，
+	// 负数表示关闭活动保护（仅供测试，生产不要关闭）。
+	ActivityWindow time.Duration
+	// Now 供测试注入当前时间；默认 time.Now。
+	Now func() time.Time
 }
 
 type Root struct {
@@ -90,13 +112,16 @@ type Item struct {
 }
 
 type ScanResult struct {
-	ScannedAt      time.Time `json:"scannedAt"`
-	DurationMs     int64     `json:"durationMs"`
-	Roots          []Root    `json:"roots"`
-	Items          []Item    `json:"items"`
-	TotalSize      int64     `json:"totalSize"`
-	ProtectedCount int       `json:"protectedCount"` // 扫描根内受保护条目数
-	InstalledCount int       `json:"installedCount"` // 推断出的已装应用数
+	ScannedAt  time.Time `json:"scannedAt"`
+	DurationMs int64     `json:"durationMs"`
+	Roots      []Root    `json:"roots"`
+	Items      []Item    `json:"items"`
+	// Protected 是已保护/在用条目（系统保留、已装应用、进程占用、
+	// 近期活动等）：只读展示，Selectable 恒为 false，永不可清理。
+	Protected      []Item `json:"protected"`
+	TotalSize      int64  `json:"totalSize"`
+	ProtectedCount int    `json:"protectedCount"` // 扫描根内受保护条目数
+	InstalledCount int    `json:"installedCount"` // 推断出的已装应用数
 	// Basis 是判定依据说明，UI 必须原样展示。
 	Basis string `json:"basis"`
 	// Authoritative 为 true 表示拿到了可信已装列表；本原型恒为 false（推断）。
@@ -146,14 +171,29 @@ func New(cfg Config) *Scanner {
 	if cfg.ProcDir == "" {
 		cfg.ProcDir = "/proc"
 	}
+	if cfg.VarAppsDir == "" {
+		cfg.VarAppsDir = "/var/apps"
+	}
+	if cfg.ActivityWindow == 0 {
+		cfg.ActivityWindow = DefaultActivityWindow
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
 	if cfg.ReadDirFn == nil {
 		cfg.ReadDirFn = os.ReadDir
 	}
 	if cfg.InstalledDirs == nil {
 		cfg.InstalledDirs = []string{
 			"/vol[0-9]*/@appcenter",
+			"/vol[0-9]*/@appconf",
+			"/vol[0-9]*/@apphome",
+			"/vol[0-9]*/@apptemp",
+			"/vol[0-9]*/@appmeta",
 			"/vol[0-9]*/@apps",
 			"/usr/trim/apps",
+			"/usr/local/apps/@appcenter",
+			"/var/apps",
 		}
 	}
 	return &Scanner{cfg: cfg}
@@ -272,7 +312,7 @@ func (s *Scanner) installedNames() (map[string]bool, []string) {
 			}
 			count := 0
 			for _, e := range entries {
-				if e.IsDir() {
+				if e.IsDir() || e.Type()&fs.ModeSymlink != 0 {
 					add(e.Name())
 					count++
 				}
@@ -303,7 +343,90 @@ func (s *Scanner) installedNames() (map[string]bool, []string) {
 			}
 		}
 	}
+	// 扫描根同卷的兄弟应用目录：@appcenter（程序）/@appconf（配置）/
+	// @apphome（用户数据）/@apptemp（临时）/@appmeta（元数据）里出现过的
+	// 名字都是已装应用，其 @appdata/@appshare 数据目录一律保护。只看
+	// @appcenter 会漏掉程序装在别处、只有配置/数据在本卷的应用。
+	siblingSeen := map[string]bool{}
+	for _, root := range s.discoverRoots() {
+		vol := filepath.Dir(root.Path)
+		for _, sub := range []string{"@appcenter", "@appconf", "@apphome", "@apptemp", "@appmeta"} {
+			dir := filepath.Join(vol, sub)
+			if siblingSeen[dir] {
+				continue
+			}
+			siblingSeen[dir] = true
+			entries, err := s.cfg.ReadDirFn(dir)
+			if err != nil {
+				continue
+			}
+			count := 0
+			for _, e := range entries {
+				if e.IsDir() || e.Type()&fs.ModeSymlink != 0 {
+					add(e.Name())
+					count++
+				}
+			}
+			if count > 0 {
+				dup := false
+				for _, b := range basis {
+					if strings.Contains(b, dir) {
+						dup = true
+					}
+				}
+				if !dup {
+					basis = append(basis, fmt.Sprintf("同卷应用目录 %s（%d 个）", dir, count))
+				}
+			}
+		}
+	}
 	return names, basis
+}
+
+// installedPaths 解析 /var/apps/<app>/{var,etc,home,tmp,meta,shares/*}
+// 软链接，链接指向 @appdata/@appshare 的目标即已装应用的真实数据目录，
+// 按完整路径精确保护（同名残留在其他卷也不误伤判定之外——名字层另有
+// installedNames 兜底，宁可多保护）。
+func (s *Scanner) installedPaths() (map[string]bool, []string) {
+	paths := map[string]bool{}
+	var basis []string
+	apps, err := s.cfg.ReadDirFn(s.cfg.VarAppsDir)
+	if err != nil {
+		return paths, basis
+	}
+	count := 0
+	for _, app := range apps {
+		appDir := filepath.Join(s.cfg.VarAppsDir, app.Name())
+		var links []string
+		for _, sub := range []string{"var", "etc", "home", "tmp", "meta"} {
+			links = append(links, filepath.Join(appDir, sub))
+		}
+		if shares, err := s.cfg.ReadDirFn(filepath.Join(appDir, "shares")); err == nil {
+			for _, sh := range shares {
+				links = append(links, filepath.Join(appDir, "shares", sh.Name()))
+			}
+		}
+		for _, link := range links {
+			target, err := os.Readlink(link)
+			if err != nil {
+				continue
+			}
+			if !filepath.IsAbs(target) {
+				target = filepath.Join(filepath.Dir(link), target)
+			}
+			target = filepath.Clean(target)
+			if strings.Contains(target, "/@appdata/") || strings.Contains(target, "/@appshare/") {
+				if !paths[target] {
+					paths[target] = true
+					count++
+				}
+			}
+		}
+	}
+	if count > 0 {
+		basis = append(basis, fmt.Sprintf("已装应用注册 %s 链接目标（%d 个）", s.cfg.VarAppsDir, count))
+	}
+	return paths, basis
 }
 
 // runningNames 从 /proc 推断运行中进程引用的 @appdata/@appshare 目录名。
@@ -353,8 +476,106 @@ func (s *Scanner) runningNames() map[string]bool {
 				names[normalizeName(m[1])] = true
 			}
 		}
+		// 进程当前工作目录：服务常以数据目录为 cwd 运行，命令行里却
+		// 不出现路径（fnos-audit 这类系统服务正是如此漏检）。
+		for _, what := range []string{"cwd", "root"} {
+			if link, err := os.Readlink(filepath.Join(s.cfg.ProcDir, e.Name(), what)); err == nil {
+				for _, m := range re.FindAllStringSubmatch(link, -1) {
+					names[normalizeName(m[1])] = true
+				}
+			}
+		}
+		// 打开的文件描述符：正在被进程打开的数据目录一律保护，
+		// 不看修改时间。root helper 能读全部进程的 fd 链接。
+		if fds, err := os.ReadDir(filepath.Join(s.cfg.ProcDir, e.Name(), "fd")); err == nil {
+			for _, fd := range fds {
+				link, err := os.Readlink(filepath.Join(s.cfg.ProcDir, e.Name(), "fd", fd.Name()))
+				if err != nil {
+					continue
+				}
+				link = strings.TrimSuffix(link, " (deleted)")
+				for _, m := range re.FindAllStringSubmatch(link, -1) {
+					names[normalizeName(m[1])] = true
+				}
+			}
+		}
 	}
 	return names
+}
+
+// ---------- 在用/活动保护判定 ----------
+
+// systemReserved 判断目录名是否为飞牛系统保留目录。系统服务（如审计
+// fnos-audit）不在已装应用列表里、命令行也不引用数据路径，只能靠
+// 保留名识别；fnos-*/trim-* 是飞牛系统组件的命名空间，第三方应用
+// 不应占用，命中一律保护（误伤代价只是该目录不可清，远小于误删
+// 在用系统数据）。隐藏目录（.开头）与 @ 开头目录同样保护。
+func systemReserved(name string) bool {
+	lower := strings.ToLower(name)
+	if strings.HasPrefix(lower, ".") || strings.HasPrefix(lower, "@") {
+		return true
+	}
+	switch lower {
+	case "fnos", "fnos-audit", "trim", "system":
+		return true
+	}
+	for _, prefix := range []string{"fnos-", "fnos_", "trim-", "trim_"} {
+		if strings.HasPrefix(lower, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// protectCtx 是一次判定所需的全部保护信号，扫描与清理复查共用同一套，
+// 保证「扫描不列」与「helper 拒绝清理」判定一致（纵深防御）。
+type protectCtx struct {
+	installed map[string]bool // 归一化已装应用名
+	paths     map[string]bool // 已装应用数据目录完整路径
+	running   map[string]bool // 进程引用/打开/以之为 cwd 的目录名（归一化）
+	basis     []string
+}
+
+func (s *Scanner) buildProtectCtx() protectCtx {
+	installed, basis := s.installedNames()
+	paths, pathBasis := s.installedPaths()
+	return protectCtx{
+		installed: installed,
+		paths:     paths,
+		running:   s.runningNames(),
+		basis:     append(basis, pathBasis...),
+	}
+}
+
+// nameProtection 返回不依赖目录内容的保护原因（系统保留/已装/进程占用/
+// 自身）；空字符串表示名字层未命中，还需再看活动时间。
+func (s *Scanner) nameProtection(path, name string, ctx protectCtx) string {
+	norm := normalizeName(name)
+	switch {
+	case norm == normalizeName(s.cfg.SelfName):
+		return "墨清自身数据"
+	case systemReserved(name):
+		return "飞牛系统保留目录"
+	case ctx.paths[filepath.Clean(path)]:
+		return "已安装应用的数据目录"
+	case ctx.installed[norm]:
+		return "与已安装应用对应"
+	case ctx.running[norm]:
+		return "有进程正在使用（打开文件/工作目录/命令行引用）"
+	}
+	return ""
+}
+
+// activityProtection 返回近期活动保护原因；mod 是目录内最新修改时间。
+func (s *Scanner) activityProtection(mod time.Time) string {
+	if s.cfg.ActivityWindow <= 0 || mod.IsZero() {
+		return ""
+	}
+	if mod.After(s.cfg.Now().Add(-s.cfg.ActivityWindow)) {
+		return fmt.Sprintf("近期有文件活动（最近修改 %s，%d 天内视为在用）",
+			mod.Format("2006-01-02 15:04"), int(s.cfg.ActivityWindow.Hours()/24))
+	}
+	return ""
 }
 
 // ---------- 扫描根 ----------
@@ -490,16 +711,17 @@ func suspectedSource(name, kind string, hasInstalledList bool) string {
 func (s *Scanner) Scan() ScanResult {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	start := time.Now()
-	installed, basisParts := s.installedNames()
-	running := s.runningNames()
+	start := s.cfg.Now()
+	ctx := s.buildProtectCtx()
+	basisParts := ctx.basis
 	hasInstalledList := len(basisParts) > 0
 
 	res := ScanResult{
 		ScannedAt:      start,
-		InstalledCount: len(installed),
+		InstalledCount: len(ctx.installed),
 		Authoritative:  false,
 		Items:          []Item{},
+		Protected:      []Item{},
 	}
 	roots := s.discoverRoots()
 	for i := range roots {
@@ -534,17 +756,37 @@ func (s *Scanner) Scan() ScanResult {
 		for _, e := range entries {
 			name := e.Name()
 			path := filepath.Join(root.Path, name)
-			norm := normalizeName(name)
-			// 已装/运行中/自身：受保护，永不列入可清理。
-			if installed[norm] || running[norm] || norm == normalizeName(s.cfg.SelfName) {
-				res.ProtectedCount++
-				continue
-			}
-			if s.IsBlacklisted(path) {
-				res.ProtectedCount++
+			// 在用/活动保护（名字层）：系统保留、已装应用、进程占用、
+			// 自身、黑名单——永不列入可清理，只进只读保护列表。
+			// 这类目录不做全量大小统计（可能很大），大小显示未知。
+			if reason := s.nameProtection(path, name, ctx); reason != "" || s.IsBlacklisted(path) {
+				if reason == "" {
+					reason = "系统黑名单"
+				}
+				var mod time.Time
+				if info, err := os.Lstat(path); err == nil {
+					mod = info.ModTime()
+				}
+				res.Protected = append(res.Protected, Item{
+					Path: path, Name: name, Root: root.Path, Type: TypeProtected,
+					Size: -1, ModTime: mod, Source: reason, Reason: reason,
+					Selectable: false,
+				})
 				continue
 			}
 			size, mod, files, locked, approx := s.measure(path)
+			// 在用/活动保护（活动层）：近期有文件活动的目录视为在用，
+			// 即使名字层没命中（如系统服务改名、应用刚卸载）也不列可清理。
+			if !locked {
+				if reason := s.activityProtection(mod); reason != "" {
+					res.Protected = append(res.Protected, Item{
+						Path: path, Name: name, Root: root.Path, Type: TypeProtected,
+						Size: size, SizeApprox: approx, ModTime: mod,
+						Source: reason, Reason: reason, Selectable: false,
+					})
+					continue
+				}
+			}
 			item := Item{
 				Path: path, Name: name, Root: root.Path,
 				Size: size, SizeApprox: approx, ModTime: mod,
@@ -586,16 +828,19 @@ func (s *Scanner) Scan() ScanResult {
 		}
 	}
 	res.Roots = kept
+	res.ProtectedCount = len(res.Protected)
 	sort.Slice(res.Items, func(i, j int) bool { return res.Items[i].Size > res.Items[j].Size })
+	sort.Slice(res.Protected, func(i, j int) bool { return res.Protected[i].Path < res.Protected[j].Path })
 
+	protectNote := "在用/活动目录（系统保留如 fnos-audit、已装应用、进程占用、近期有文件活动）" +
+		"一律保护，只在下方「已保护/在用」只读列表展示，永不列入可清理。"
 	if hasInstalledList {
 		res.Basis = "判定依据：已装应用为推断列表（" + strings.Join(basisParts, "；") +
-			"），运行中进程引用的数据目录也受保护。拿不到飞牛权威已装列表，" +
-			"以下均为「疑似孤儿」，清理前请逐项人工确认；已装/运行中应用的数据永不列入。"
+			"）。" + protectNote + "拿不到飞牛权威已装列表，" +
+			"可清理列表均为「疑似孤儿」，清理前请逐项人工确认。"
 	} else {
-		res.Basis = "判定依据：未找到可推断的已装应用列表（已装应用目录与程序同级目录均不可读），" +
-			"仅墨清自身与运行中进程引用的目录受保护。以下全部为「疑似孤儿，需人工确认」，" +
-			"请逐项核对后再清理；拿不准的不要勾选。"
+		res.Basis = "判定依据：未找到可推断的已装应用列表（已装应用目录与程序同级目录均不可读）。" +
+			protectNote + "可清理列表全部为「疑似孤儿，需人工确认」，请逐项核对后再清理；拿不准的不要勾选。"
 	}
 	res.DurationMs = time.Since(start).Milliseconds()
 	return res
@@ -644,15 +889,18 @@ func (s *Scanner) validateTarget(path string) error {
 		return fmt.Errorf("目标不存在：%v", err)
 	}
 	_ = info
-	// 已装/运行中/自身复查
-	norm := normalizeName(filepath.Base(clean))
-	installed, _ := s.installedNames()
-	if installed[norm] || s.runningNames()[norm] || norm == normalizeName(s.cfg.SelfName) {
-		return fmt.Errorf("疑似已装/运行中应用的数据，受保护，拒绝清理")
+	// 在用/活动保护复查（helper 纵深防御）：与扫描同一套判定，
+	// 即使客户端绕过界面直接传路径，受保护目录也一律拒绝。
+	if reason := s.nameProtection(clean, filepath.Base(clean), s.buildProtectCtx()); reason != "" {
+		return fmt.Errorf("受保护的在用目录（%s），拒绝清理", reason)
 	}
 	// 无权限条目不清理（看不清内容就不动）
-	if _, _, _, locked, _ := s.measure(clean); locked {
+	_, mod, _, locked, _ := s.measure(clean)
+	if locked {
 		return fmt.Errorf("无权限读取该目录，拒绝清理")
+	}
+	if reason := s.activityProtection(mod); reason != "" {
+		return fmt.Errorf("受保护的在用目录（%s），拒绝清理", reason)
 	}
 	if !writable(parent) {
 		return fmt.Errorf("所在目录不可写，拒绝清理")
@@ -951,10 +1199,8 @@ func (s *Scanner) validateRestoreTarget(path string) error {
 	if !matched {
 		return fmt.Errorf("恢复目标不在各卷 @appdata/@appshare 下，拒绝恢复")
 	}
-	norm := normalizeName(filepath.Base(path))
-	installed, _ := s.installedNames()
-	if installed[norm] || s.runningNames()[norm] || norm == normalizeName(s.cfg.SelfName) {
-		return fmt.Errorf("恢复目标疑似已装/运行中应用的数据，受保护，拒绝恢复")
+	if reason := s.nameProtection(path, filepath.Base(path), s.buildProtectCtx()); reason != "" {
+		return fmt.Errorf("恢复目标是受保护的在用目录（%s），拒绝恢复", reason)
 	}
 	return nil
 }

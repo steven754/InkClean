@@ -20,11 +20,16 @@ func testServer(t *testing.T, allowedUID int) (*Client, string) {
 	if err := os.WriteFile(filepath.Join(orphan, "data.db"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// 静置超过活动保护窗口才是真残留（近期活动目录受在用保护）
+	old := time.Now().Add(-30 * 24 * time.Hour)
+	_ = os.Chtimes(filepath.Join(orphan, "data.db"), old, old)
+	_ = os.Chtimes(orphan, old, old)
 	scanner := clean.New(clean.Config{
 		DataDir:       filepath.Join(tmp, "data"),
 		VolGlob:       filepath.Join(tmp, "vol*"),
 		InstalledDirs: []string{},
 		ProcDir:       filepath.Join(tmp, "proc"),
+		VarAppsDir:    filepath.Join(tmp, "var-apps-nonexistent"),
 	})
 	sock := filepath.Join(tmp, "helper.sock")
 	srv := &Server{Scanner: scanner, SocketPath: sock, AllowedUID: allowedUID}
@@ -101,5 +106,45 @@ func TestHelperRejectsUnknownOp(t *testing.T) {
 	client, _ := testServer(t, os.Getuid())
 	if _, err := client.call(request{Op: "exec", Paths: []string{"id"}}); err == nil {
 		t.Fatal("未知操作应被拒绝")
+	}
+}
+
+// TestHelperProtectsFnosAudit 复现审核驳回场景：fnos-audit 在扫描中
+// 只能出现在已保护列表，helper 清理接口直接传其路径也必须拒绝。
+func TestHelperProtectsFnosAudit(t *testing.T) {
+	client, tmp := testServer(t, os.Getuid())
+	audit := filepath.Join(tmp, "vol1", "@appdata", "fnos-audit")
+	if err := os.MkdirAll(audit, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(audit, "audit.log"), []byte("log"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := client.Scan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range res.Items {
+		if it.Name == "fnos-audit" {
+			t.Fatalf("fnos-audit 不应出现在可清理列表：%+v", it)
+		}
+	}
+	found := false
+	for _, pr := range res.Protected {
+		if pr.Name == "fnos-audit" && !pr.Selectable {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("fnos-audit 应出现在已保护只读列表：%+v", res.Protected)
+	}
+	for _, mode := range []string{clean.ModeTrash, clean.ModeDelete} {
+		rec, err := client.Clean([]string{audit}, mode, "tester")
+		if err == nil && len(rec.Items) == 1 && rec.Items[0].OK {
+			t.Fatalf("helper 不应以 %s 清理 fnos-audit", mode)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(audit, "audit.log")); err != nil {
+		t.Fatal("fnos-audit 数据被动了")
 	}
 }

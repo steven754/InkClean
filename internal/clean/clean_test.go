@@ -5,7 +5,24 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
+
+// ageTree 把目录树内全部文件/目录的修改时间拨到 days 天前，
+// 模拟「静置已久的真残留」（近期活动目录会被在用保护，见 protect_test.go）。
+func ageTree(t *testing.T, root string, days int) {
+	t.Helper()
+	old := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
+	err := filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		return os.Chtimes(p, old, old)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
 
 // setup 模拟 NAS 卷结构：
 //
@@ -44,6 +61,14 @@ func setup(t *testing.T) (*Scanner, string) {
 	proc := filepath.Join(tmp, "proc", "123")
 	mk(proc, map[string]string{"comm": "someapp\n", "cmdline": "/usr/bin/app\x00--data\x00/vol1/@appdata/fn-running\x00"})
 
+	// 真残留须静置超过活动保护窗口（7 天）才可列为可清理
+	for _, d := range []string{
+		filepath.Join(appdata, "fn-orphan"), filepath.Join(appdata, "fn-empty"),
+		filepath.Join(appdata, "fn-locked"), filepath.Join(tmp, "vol1", "@appshare", "old-share"),
+	} {
+		ageTree(t, d, 30)
+	}
+
 	dataDir := filepath.Join(tmp, "inkclean-data")
 	s := New(Config{
 		DataDir:       dataDir,
@@ -51,6 +76,7 @@ func setup(t *testing.T) (*Scanner, string) {
 		VolGlob:       filepath.Join(tmp, "vol*"),
 		InstalledDirs: []string{filepath.Join(tmp, "vol1", "@appcenter")},
 		ProcDir:       filepath.Join(tmp, "proc"),
+		VarAppsDir:    filepath.Join(tmp, "var-apps-nonexistent"),
 		ReadDirFn: func(p string) ([]os.DirEntry, error) {
 			if filepath.Base(p) == "fn-locked" {
 				return nil, &os.PathError{Op: "open", Path: p, Err: os.ErrPermission}
@@ -96,8 +122,13 @@ func TestScanClassification(t *testing.T) {
 			t.Fatalf("%s 受保护，不应出现在残留列表", protected)
 		}
 	}
-	if res.ProtectedCount != 3 {
-		t.Fatalf("受保护数应为 3，得到 %d", res.ProtectedCount)
+	if res.ProtectedCount != 3 || len(res.Protected) != 3 {
+		t.Fatalf("受保护数应为 3，得到 %d / %d", res.ProtectedCount, len(res.Protected))
+	}
+	for _, pr := range res.Protected {
+		if pr.Type != TypeProtected || pr.Selectable || pr.Reason == "" {
+			t.Fatalf("受保护条目必须只读且带原因：%+v", pr)
+		}
 	}
 	if res.Basis == "" || !strings.Contains(res.Basis, "疑似孤儿") {
 		t.Fatalf("判定依据必须明说疑似孤儿，得到 %q", res.Basis)
@@ -110,6 +141,10 @@ func TestScanClassification(t *testing.T) {
 func TestScanNoInstalledListDegrades(t *testing.T) {
 	s, tmp := setup(t)
 	s.cfg.InstalledDirs = []string{filepath.Join(tmp, "nonexistent")}
+	// 同卷兄弟应用目录也会推断已装列表，一并移除才算「拿不到列表」
+	if err := os.RemoveAll(filepath.Join(tmp, "vol1", "@appcenter")); err != nil {
+		t.Fatal(err)
+	}
 	res := s.Scan()
 	if !strings.Contains(res.Basis, "需人工确认") {
 		t.Fatalf("无已装列表时应降级为需人工确认，依据：%q", res.Basis)
@@ -220,6 +255,8 @@ func TestSymlinkEscape(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(outside, "keep.txt"), []byte("keep"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// 本用例只测 symlink 逃逸，关闭活动保护（新鲜 symlink 本会被在用保护）
+	s.cfg.ActivityWindow = -1
 	link := filepath.Join(tmp, "vol1", "@appdata", "fn-link")
 	if err := os.Symlink(outside, link); err != nil {
 		t.Fatal(err)

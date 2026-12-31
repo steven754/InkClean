@@ -40,6 +40,18 @@ if [ ! -f "$ROOT/internal/web/icon.png" ]; then
     cp "$PKG_DIR/ICON_256.PNG" "$ROOT/internal/web/icon.png"
 fi
 
+# 内嵌前端 JS 语法检查：脚本写错会整页卡在加载中，必须在打包前拦下
+if command -v node >/dev/null 2>&1; then
+    python3 - "$ROOT/internal/web/index.html" <<'PYEOF'
+import re, sys, pathlib
+html = pathlib.Path(sys.argv[1]).read_text()
+js = re.search(r'<script>(.*)</script>', html, re.S).group(1)
+pathlib.Path('/tmp/inkclean-index-check.js').write_text(js)
+PYEOF
+    node --check /tmp/inkclean-index-check.js
+    echo "前端 JS 语法检查通过"
+fi
+
 mkdir -p "$DIST"
 rm -rf "$DIST/build-x86" "$DIST/build-arm"
 
