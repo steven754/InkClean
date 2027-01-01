@@ -148,6 +148,7 @@ type Record struct {
 }
 
 type TrashEntry struct {
+	Format       int       `json:"format,omitempty"` // 0 为旧版按原名存放，2 为独立的 payload。
 	ID           string    `json:"id"`
 	OriginalPath string    `json:"originalPath"`
 	Name         string    `json:"name"`
@@ -157,8 +158,9 @@ type TrashEntry struct {
 }
 
 type Scanner struct {
-	cfg Config
-	mu  sync.Mutex
+	cfg       Config
+	walkLimit int
+	mu        sync.Mutex
 }
 
 func New(cfg Config) *Scanner {
@@ -196,7 +198,7 @@ func New(cfg Config) *Scanner {
 			"/var/apps",
 		}
 	}
-	return &Scanner{cfg: cfg}
+	return &Scanner{cfg: cfg, walkLimit: maxWalkEntries}
 }
 
 // ParseAuthorized 解析 TRIM_DATA_ACCESSIBLE_PATHS。飞牛的分隔符格式未经真机
@@ -567,7 +569,10 @@ func (s *Scanner) nameProtection(path, name string, ctx protectCtx) string {
 }
 
 // activityProtection 返回近期活动保护原因；mod 是目录内最新修改时间。
-func (s *Scanner) activityProtection(mod time.Time) string {
+func (s *Scanner) activityProtection(mod time.Time, incomplete bool) string {
+	if incomplete {
+		return "目录未完整扫描，无法确认近期活动"
+	}
 	if s.cfg.ActivityWindow <= 0 || mod.IsZero() {
 		return ""
 	}
@@ -669,31 +674,30 @@ func (s *Scanner) measure(path string) (size int64, mod time.Time, files int, lo
 			return nil
 		}
 		entries++
-		if entries > maxWalkEntries {
+		if entries > s.walkLimit {
 			approx = true
 			return fs.SkipAll
 		}
-		if d.Type()&fs.ModeSymlink != 0 {
-			if fi, err := d.Info(); err == nil {
-				size += fi.Size()
-				if fi.ModTime().After(mod) {
-					mod = fi.ModTime()
-				}
-			}
+		// 改名、移动或删除旧文件只会更新所在目录的修改时间。
+		fi, err := d.Info()
+		if err != nil {
+			approx = true
 			return nil
 		}
+		if fi.ModTime().After(mod) {
+			mod = fi.ModTime()
+		}
 		if !d.IsDir() {
-			files++
-			if fi, err := d.Info(); err == nil {
-				size += fi.Size()
-				if fi.ModTime().After(mod) {
-					mod = fi.ModTime()
-				}
+			size += fi.Size()
+			if d.Type()&fs.ModeSymlink == 0 {
+				files++
 			}
 		}
 		return nil
 	})
-	_ = walkErr
+	if walkErr != nil {
+		approx = true
+	}
 	return size, mod, files, locked, approx
 }
 
@@ -778,7 +782,7 @@ func (s *Scanner) Scan() ScanResult {
 			// 在用/活动保护（活动层）：近期有文件活动的目录视为在用，
 			// 即使名字层没命中（如系统服务改名、应用刚卸载）也不列可清理。
 			if !locked {
-				if reason := s.activityProtection(mod); reason != "" {
+				if reason := s.activityProtection(mod, approx); reason != "" {
 					res.Protected = append(res.Protected, Item{
 						Path: path, Name: name, Root: root.Path, Type: TypeProtected,
 						Size: size, SizeApprox: approx, ModTime: mod,
@@ -895,11 +899,11 @@ func (s *Scanner) validateTarget(path string) error {
 		return fmt.Errorf("受保护的在用目录（%s），拒绝清理", reason)
 	}
 	// 无权限条目不清理（看不清内容就不动）
-	_, mod, _, locked, _ := s.measure(clean)
+	_, mod, _, locked, approx := s.measure(clean)
 	if locked {
 		return fmt.Errorf("无权限读取该目录，拒绝清理")
 	}
-	if reason := s.activityProtection(mod); reason != "" {
+	if reason := s.activityProtection(mod, approx); reason != "" {
 		return fmt.Errorf("受保护的在用目录（%s），拒绝清理", reason)
 	}
 	if !writable(parent) {
@@ -952,15 +956,37 @@ func (s *Scanner) Records() []Record {
 	return recs
 }
 
-// movePath 移动文件/目录；跨设备时复制后删除。不跟随 symlink。
-func movePath(src, dst string) error {
+// movePath 的第一个返回值表示目标已完整落地。此后即便源端清理失败，
+// 也必须保留目标，源端可能已被部分删除。
+func movePath(src, dst string) (bool, error) {
 	if err := os.Rename(src, dst); err == nil {
-		return nil
+		return true, nil
+	} else if !errors.Is(err, syscall.EXDEV) {
+		return false, err
 	}
-	if err := copyTree(src, dst); err != nil {
-		return err
+	return copyAcrossVolumes(src, dst, os.RemoveAll)
+}
+
+func copyAcrossVolumes(src, dst string, removeSource func(string) error) (bool, error) {
+	stage, err := os.MkdirTemp(filepath.Dir(dst), ".inkclean-copy-")
+	if err != nil {
+		return false, err
 	}
-	return os.RemoveAll(src)
+	defer os.RemoveAll(stage)
+	tmp := filepath.Join(stage, "payload")
+	if err := copyTree(src, tmp); err != nil {
+		return false, err
+	}
+	if _, err := os.Lstat(dst); !errors.Is(err, os.ErrNotExist) {
+		if err == nil {
+			err = os.ErrExist
+		}
+		return false, err
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		return false, err
+	}
+	return true, removeSource(src)
 }
 
 func copyTree(src, dst string) error {
@@ -1006,7 +1032,53 @@ func copyTree(src, dst string) error {
 		out.Close()
 		return err
 	}
+	if err := out.Sync(); err != nil {
+		out.Close()
+		return err
+	}
 	return out.Close()
+}
+
+// 先写元数据，再发布载荷。以固定路径保存，原名即使是 meta.json 也不会冲突。
+func (s *Scanner) putTrash(meta TrashEntry, move func(string, string) (bool, error)) (bool, error) {
+	if err := os.MkdirAll(s.trashDir(), 0o755); err != nil {
+		return false, err
+	}
+	dir := filepath.Join(s.trashDir(), meta.ID)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		return false, err
+	}
+	meta.Format = 2
+	data, err := json.MarshalIndent(meta, "", "  ")
+	if err == nil {
+		err = os.WriteFile(filepath.Join(dir, "meta.json"), data, 0o600)
+	}
+	if err != nil {
+		_ = os.RemoveAll(dir)
+		return false, err
+	}
+	complete, err := move(meta.OriginalPath, filepath.Join(dir, "payload"))
+	if !complete {
+		_ = os.RemoveAll(dir)
+	}
+	return complete, err
+}
+
+func trashPayload(dir string, meta TrashEntry) (string, error) {
+	if meta.ID != filepath.Base(dir) || meta.Name != filepath.Base(meta.OriginalPath) || meta.Name == "." || meta.Name == ".." || meta.Name == "/" {
+		return "", fmt.Errorf("回收站元数据与条目不一致")
+	}
+	switch meta.Format {
+	case 0:
+		if meta.Name == "meta.json" {
+			return "", fmt.Errorf("旧版回收站元数据与文件同名，无法恢复原始内容")
+		}
+		return filepath.Join(dir, meta.Name), nil
+	case 2:
+		return filepath.Join(dir, "payload"), nil
+	default:
+		return "", fmt.Errorf("不支持的回收站格式")
+	}
 }
 
 // Clean 清理所选路径。mode=trash 移入回收站（默认），mode=delete 直接删除。
@@ -1037,29 +1109,21 @@ func (s *Scanner) Clean(paths []string, mode, actor string) (Record, error) {
 				ri.OK = true
 			}
 		} else {
-			id := newID()
-			dir := filepath.Join(s.trashDir(), id)
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				ri.Error = err.Error()
-				rec.Items = append(rec.Items, ri)
-				continue
+			meta := TrashEntry{
+				ID: newID(), OriginalPath: p, Name: filepath.Base(p),
+				Size: size, DeletedAt: time.Now(), Actor: actor,
 			}
-			dst := filepath.Join(dir, filepath.Base(p))
-			if err := movePath(p, dst); err != nil {
+			complete, err := s.putTrash(meta, movePath)
+			if complete {
+				ri.TrashID = meta.ID
+			}
+			switch {
+			case err == nil:
+				ri.OK = true
+			case complete:
+				ri.Error = "回收站已保留完整副本，原位置清理不完整：" + err.Error()
+			default:
 				ri.Error = err.Error()
-				_ = os.RemoveAll(dir)
-			} else {
-				meta := TrashEntry{
-					ID: id, OriginalPath: p, Name: filepath.Base(p),
-					Size: size, DeletedAt: time.Now(), Actor: actor,
-				}
-				data, _ := json.MarshalIndent(meta, "", "  ")
-				if err := os.WriteFile(filepath.Join(dir, "meta.json"), data, 0o600); err != nil {
-					ri.Error = "已移入回收站但元数据写入失败：" + err.Error()
-				} else {
-					ri.OK = true
-					ri.TrashID = id
-				}
 			}
 		}
 		if ri.OK {
@@ -1096,9 +1160,15 @@ func (s *Scanner) trashListLocked() []TrashEntry {
 			continue
 		}
 		var meta TrashEntry
-		if json.Unmarshal(data, &meta) == nil {
-			out = append(out, meta)
+		if json.Unmarshal(data, &meta) != nil || meta.ID != e.Name() {
+			continue
 		}
+		if meta.Format == 2 {
+			if _, err := os.Lstat(filepath.Join(s.trashDir(), meta.ID, "payload")); err != nil {
+				continue
+			}
+		}
+		out = append(out, meta)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].DeletedAt.After(out[j].DeletedAt) })
 	return out
@@ -1129,7 +1199,10 @@ func (s *Scanner) Restore(id, actor string) (Record, error) {
 		s.appendRecord(rec)
 		return rec, err
 	}
-	src := filepath.Join(dir, meta.Name)
+	src, err := trashPayload(dir, meta)
+	if err != nil {
+		return Record{}, err
+	}
 	if _, err := os.Lstat(meta.OriginalPath); err == nil {
 		ri.Error = "原位置已存在同名目录，未覆盖；请先处理原位置再恢复"
 		rec.Items = append(rec.Items, ri)
@@ -1142,7 +1215,10 @@ func (s *Scanner) Restore(id, actor string) (Record, error) {
 		s.appendRecord(rec)
 		return rec, err
 	}
-	if err := movePath(src, meta.OriginalPath); err != nil {
+	if complete, err := movePath(src, meta.OriginalPath); err != nil {
+		if complete {
+			err = fmt.Errorf("原位置已完整恢复，清理回收站残留失败：%w", err)
+		}
 		ri.Error = err.Error()
 		rec.Items = append(rec.Items, ri)
 		s.appendRecord(rec)
